@@ -3,6 +3,9 @@ import { ACCEPTED_EXTENSIONS, decodeAudio, formatTime } from './audio';
 import type { AsrModel, LlmModel, WorkerRequest, WorkerResponse } from './types';
 import { useRecorder } from './useRecorder';
 
+// 手機與平板的分頁記憶體有限，預設改用較小的模型
+const isTouchDevice = matchMedia('(pointer: coarse)').matches;
+
 type Job = 'transcribe' | 'summarize' | null;
 
 const panel = 'raised-panel flex min-h-0 min-w-0 flex-col gap-4 rounded-2xl p-5';
@@ -26,8 +29,12 @@ export function App() {
   const jobRef = useRef<Job>(null);
   const [job, setJobState] = useState<Job>(null);
   const [audio, setAudio] = useState<{ blob: Blob; url: string; name: string } | null>(null);
-  const [asrModel, setAsrModel] = useState<AsrModel>('whisper-large-v3-turbo');
-  const [llmModel, setLlmModel] = useState<LlmModel>('Qwen3.5-2B-ONNX-OPT');
+  const [asrModel, setAsrModel] = useState<AsrModel>(
+    isTouchDevice ? 'whisper-base' : 'whisper-large-v3-turbo',
+  );
+  const [llmModel, setLlmModel] = useState<LlmModel>(
+    isTouchDevice ? 'Qwen3-0.6B-ONNX' : 'Qwen3.5-2B-ONNX-OPT',
+  );
   const [transcript, setTranscript] = useState('');
   const [summary, setSummary] = useState('');
   const [status, setStatus] = useState('');

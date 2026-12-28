@@ -26,6 +26,19 @@ pnpm dev
 
 以上是 WebGPU 支援 `shader-f16` 時的大小。不支援時會改用其他量化版本，檔案較大；沒有 WebGPU 時改用 CPU，速度會慢很多，建議選較小的模型。
 
+手機與平板預設使用較小的模型，以免記憶體不足。
+
+## 安裝到手機
+
+本專案是 PWA，可從[部署網址](https://huiting-wang.github.io/whisper-voice-notes/)加入主畫面，像一般 app 一樣開啟：
+
+- **Android（Chrome）**：選單 → **加到主畫面** → **安裝**。
+- **iPhone、iPad（Safari）**：分享 → **加入主畫面**。
+
+介面會存在裝置上；模型下載過一次後，離線也能使用。有新版本時，會在完全關閉 app 再開啟後生效，不會中斷進行中的錄音。
+
+Service Worker 只在建置後的版本啟用，本機測試請用 `pnpm build && pnpm preview`。
+
 ## 程式碼檢查
 
 ```bash
