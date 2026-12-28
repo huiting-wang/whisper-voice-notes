@@ -13,7 +13,7 @@ pnpm dev
 
 開啟 http://localhost:5173 ：
 
-1. 錄音，或選擇音訊檔（可用 `samples/meeting.m4a`）。
+1. 錄音，或選擇音訊檔（可用 `samples/meeting.m4a`）。支援 `.mp3`、`.m4a`、`.wav`、`.aac`、`.flac`、`.ogg`、`.opus`，以及 `.mp4`、`.webm` 錄影檔（只取聲音）。
 2. 按「產生逐字稿」，視需要修正錯字。
 3. 按「產生摘要」，再匯出 Markdown。
 

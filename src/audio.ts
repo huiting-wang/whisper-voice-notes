@@ -1,5 +1,18 @@
 const SAMPLE_RATE = 16_000; // Whisper 的固定輸入取樣率
 
+// 只列 Chrome 與 Edge 能解碼的格式；AIFF、CAF、AMR、WMA 無法解碼，因此不使用 audio/*
+export const ACCEPTED_EXTENSIONS = [
+  '.mp3',
+  '.m4a',
+  '.wav',
+  '.aac',
+  '.flac',
+  '.ogg',
+  '.opus',
+  '.webm',
+  '.mp4',
+];
+
 /**
  * 解碼瀏覽器支援的音訊，並重新取樣成 16 kHz 單聲道。
  *

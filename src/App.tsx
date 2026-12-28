@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { decodeAudio, formatTime } from './audio';
+import { ACCEPTED_EXTENSIONS, decodeAudio, formatTime } from './audio';
 import type { AsrModel, LlmModel, WorkerRequest, WorkerResponse } from './types';
 import { useRecorder } from './useRecorder';
 
@@ -152,7 +152,7 @@ export function App() {
         samples.buffer as ArrayBuffer,
       ]);
     } catch {
-      setError('無法解碼這個檔案，請改用 mp3、m4a 或 wav。');
+      setError('無法解碼這個檔案，請先轉成 MP3、M4A 或 WAV。');
       setStatus('');
       setJob(null);
     }
@@ -265,7 +265,8 @@ export function App() {
                 <input
                   type="file"
                   className="sr-only"
-                  accept="audio/*"
+                  accept={ACCEPTED_EXTENSIONS.join(',')}
+                  aria-describedby="accepted-formats"
                   disabled={busy}
                   onChange={(event) => {
                     const file = event.target.files?.[0];
@@ -273,6 +274,14 @@ export function App() {
                   }}
                 />
               </label>
+              <p
+                id="accepted-formats"
+                className="-mt-3 text-center text-sm text-balance text-muted"
+              >
+                音訊：MP3、M4A、WAV、AAC、FLAC、OGG、OPUS
+                <br />
+                錄影（只取聲音）：MP4、WebM
+              </p>
             </div>
             {audio && (
               <div>
