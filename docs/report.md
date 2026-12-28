@@ -25,7 +25,7 @@ flowchart TD
   C --> D[OpenCC 轉台灣繁體]
   D --> E[使用者檢查與修正]
   E --> F{逐字稿是否過長}
-  F -- 否 --> H[Qwen3 產生摘要]
+  F -- 否 --> H[Qwen3.5 產生摘要]
   F -- 是 --> G[分段濃縮重點] --> H
   H --> I[摘要、重點、待辦]
 ```
@@ -35,7 +35,7 @@ flowchart TD
 | React + TypeScript + Tailwind CSS | 使用者介面                                            |
 | Transformers.js + WebGPU          | 在瀏覽器用 GPU 執行模型，不需架設伺服器               |
 | Whisper large-v3-turbo            | 多語言語音辨識模型，採編碼器－解碼器 Transformer 架構 |
-| Qwen3-1.7B                        | 小型語言模型，負責摘要                                |
+| Qwen3.5-2B                        | 小型語言模型，負責摘要                                |
 | 模型量化（q4f16）                 | 以 4 位元儲存主要權重，減少下載量與記憶體用量         |
 | Web Worker                        | 模型在背景執行，避免畫面凍結                          |
 

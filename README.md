@@ -1,6 +1,6 @@
 # 錄音轉逐字稿與摘要
 
-空中大學「人工智慧導論」期末報告實作。React + TypeScript + Tailwind CSS 4，在瀏覽器內執行 Whisper（語音辨識）與 Qwen3（摘要），不需要後端或 API 金鑰，錄音與文字不會上傳。
+空中大學「人工智慧導論」期末報告實作。React + TypeScript + Tailwind CSS 4，在瀏覽器內執行 Whisper（語音辨識）與 Qwen3.5（摘要），不需要後端或 API 金鑰，錄音與文字不會上傳。
 
 ## 執行
 
@@ -22,7 +22,7 @@ pnpm dev
 | 用途     | 預設模型                          | 較小的選項              |
 | -------- | --------------------------------- | ----------------------- |
 | 語音辨識 | whisper-large-v3-turbo，約 565 MB | whisper-base，約 145 MB |
-| 摘要     | Qwen3-1.7B，約 1.4 GB             | Qwen3-0.6B，約 570 MB   |
+| 摘要     | Qwen3.5-2B，約 1.4 GB             | Qwen3-0.6B，約 570 MB   |
 
 以上是 WebGPU 支援 `shader-f16` 時的大小。不支援時會改用其他量化版本，檔案較大；沒有 WebGPU 時改用 CPU，速度會慢很多，建議選較小的模型。
 

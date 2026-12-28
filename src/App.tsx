@@ -25,7 +25,7 @@ export function App() {
   const [job, setJobState] = useState<Job>(null);
   const [audio, setAudio] = useState<{ blob: Blob; url: string; name: string } | null>(null);
   const [asrModel, setAsrModel] = useState<AsrModel>('whisper-large-v3-turbo');
-  const [llmModel, setLlmModel] = useState<LlmModel>('Qwen3-1.7B-ONNX');
+  const [llmModel, setLlmModel] = useState<LlmModel>('Qwen3.5-2B-ONNX');
   const [transcript, setTranscript] = useState('');
   const [summary, setSummary] = useState('');
   const [status, setStatus] = useState('');
@@ -195,7 +195,7 @@ export function App() {
       <header>
         <h1 className="text-[1.75rem] leading-relaxed font-bold">錄音轉逐字稿與摘要</h1>
         <p className="my-4 text-muted">
-          Whisper 辨識語音，Qwen3 整理重點。模型在瀏覽器內執行，錄音與文字不會上傳。
+          Whisper 辨識語音，Qwen3.5 整理重點。模型在瀏覽器內執行，錄音與文字不會上傳。
         </p>
       </header>
 
@@ -268,7 +268,7 @@ export function App() {
             disabled={busy}
             onChange={(e) => setLlmModel(e.target.value as LlmModel)}
           >
-            <option value="Qwen3-1.7B-ONNX">Qwen3 1.7B（較準，約 1.4 GB）</option>
+            <option value="Qwen3.5-2B-ONNX">Qwen3.5 2B（較準，約 1.4 GB）</option>
             <option value="Qwen3-0.6B-ONNX">Qwen3 0.6B（較快，約 570 MB）</option>
           </select>
           <button

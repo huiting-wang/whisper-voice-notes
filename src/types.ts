@@ -1,7 +1,7 @@
 export type Segment = { start: number; end: number | null; text: string };
 
 export type AsrModel = 'whisper-large-v3-turbo' | 'whisper-base';
-export type LlmModel = 'Qwen3-1.7B-ONNX' | 'Qwen3-0.6B-ONNX';
+export type LlmModel = 'Qwen3.5-2B-ONNX' | 'Qwen3-0.6B-ONNX';
 
 export type WorkerRequest =
   | { type: 'transcribe'; audio: Float32Array; model: AsrModel }

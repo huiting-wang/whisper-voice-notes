@@ -36,7 +36,7 @@ export function splitText(text: string, maxLength = 2500): string[] {
 }
 
 /**
- * 移除 Qwen3 可能輸出的思考區塊。
+ * 移除 Qwen 可能輸出的思考區塊。
  *
  * @param text - 模型輸出的文字
  * @returns 不含思考區塊的文字
