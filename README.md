@@ -50,6 +50,5 @@ pnpm format  # 用 Prettier 自動排版
 | `src/audio.ts`       | 音訊解碼、重新取樣為 16 kHz 單聲道 |
 | `src/worker.ts`      | 在 Web Worker 載入並執行模型       |
 | `src/summary.ts`     | 提示詞與長文切段                   |
-| `docs/report.md`     | 期末報告草稿                       |
 
 `samples/meeting.m4a` 是 macOS 語音合成的虛構會議，原文在 `samples/meeting.txt`。
