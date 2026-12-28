@@ -37,10 +37,9 @@ pnpm format  # 用 Prettier 自動排版
 
 ## 部署到 GitHub Pages
 
-1. 到 repo 的 Settings → Pages，將 Source 設為 **GitHub Actions**。GitHub 免費方案的 repo 必須是 Public。
-2. 到 Actions → **Deploy to GitHub Pages** → **Run workflow**。
+推送到 `main` 後，GitHub Actions 會先執行 `pnpm check` 與建置，通過才更新 https://huiting-wang.github.io/whisper-voice-notes/ 。也可以到 Actions → **Deploy to GitHub Pages** → **Run workflow** 手動部署。
 
-網址為 https://huiting-wang.github.io/whisper-voice-notes/ ，任何人都能開啟。流程只會手動執行，推送程式碼不會自動發佈。
+首次使用需到 Settings → Pages，將 Source 設為 **GitHub Actions**；GitHub 免費方案的 repo 必須是 Public。
 
 ## 程式結構
 
