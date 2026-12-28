@@ -5,14 +5,16 @@ import { useRecorder } from './useRecorder';
 
 type Job = 'transcribe' | 'summarize' | null;
 
-const panel = 'mt-4 rounded-lg border border-line bg-panel p-5';
-const heading = 'mb-3 text-[1.05rem] font-bold';
-const row = 'flex flex-wrap items-center gap-3';
-const control =
-  'min-h-10 max-w-full rounded-md border px-3.5 py-1.5 enabled:cursor-pointer disabled:cursor-not-allowed disabled:opacity-50';
-const button = `${control} border-line bg-panel`;
-const primaryButton = `${control} border-transparent bg-linear-to-r from-accent to-accent-end bg-origin-border font-medium text-white enabled:hover:brightness-110`;
-const dangerButton = `${control} border-danger bg-panel text-danger tabular-nums`;
+const panel = 'raised-panel flex min-h-0 min-w-0 flex-col gap-4 rounded-2xl p-5';
+const heading = 'flex items-baseline gap-2.5 text-xl font-bold';
+const numeral = 'text-3xl font-extrabold text-cobalt tabular-nums';
+const focusRing =
+  'outline-offset-3 outline-cobalt focus-visible:outline-3 has-focus-visible:outline-3';
+const key = `${focusRing} min-h-11 rounded-xl px-4 py-2 text-center font-semibold transition enabled:cursor-pointer enabled:hover:brightness-105 enabled:active:translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-50`;
+const button = `${key} key-neutral`;
+const primaryButton = `${key} key-primary text-white`;
+const select = `${focusRing} key-neutral min-h-11 w-full min-w-0 rounded-xl px-3 py-2 text-ellipsis enabled:cursor-pointer disabled:opacity-50`;
+const well = 'sunken-well min-h-64 w-full flex-1 rounded-xl p-4 leading-relaxed';
 
 /**
  * 應用程式主畫面，串接音訊選擇、逐字稿與摘要三個步驟。
@@ -25,7 +27,7 @@ export function App() {
   const [job, setJobState] = useState<Job>(null);
   const [audio, setAudio] = useState<{ blob: Blob; url: string; name: string } | null>(null);
   const [asrModel, setAsrModel] = useState<AsrModel>('whisper-large-v3-turbo');
-  const [llmModel, setLlmModel] = useState<LlmModel>('Qwen3.5-2B-ONNX');
+  const [llmModel, setLlmModel] = useState<LlmModel>('Qwen3.5-2B-ONNX-OPT');
   const [transcript, setTranscript] = useState('');
   const [summary, setSummary] = useState('');
   const [status, setStatus] = useState('');
@@ -190,115 +192,166 @@ export function App() {
    */
   const megabytes = (bytes: number) => Math.round(bytes / 1e6);
 
+  const downloading = job !== null && download !== null && percent < 100;
+  // 閒置時仍有狀態訊息，代表上一個工作已完成
+  const completed = !busy && !error && status !== '';
+  const statusText = recorder.recording
+    ? `錄音中 ${formatTime(recorder.elapsed)}`
+    : status || (job ? '準備中' : '就緒，請先錄音或選擇音訊檔');
+
   return (
-    <main className="mx-auto max-w-[760px] px-4 pt-8 pb-16">
-      <header>
-        <h1 className="text-[1.75rem] leading-relaxed font-bold">錄音轉逐字稿與摘要</h1>
-        <p className="my-4 text-muted">
-          Whisper 辨識語音，Qwen3.5 整理重點。模型在瀏覽器內執行，錄音與文字不會上傳。
-        </p>
-      </header>
-
-      <section className={panel}>
-        <h2 className={heading}>1. 音訊</h2>
-        <div className={row}>
-          {recorder.recording ? (
-            <button className={dangerButton} onClick={recorder.stop}>
-              停止錄音 {formatTime(recorder.elapsed)}
-            </button>
-          ) : (
-            <button className={button} onClick={startRecording} disabled={busy}>
-              開始錄音
-            </button>
-          )}
-          <label className="flex flex-wrap items-center gap-2">
-            或選擇音訊檔
-            <input
-              type="file"
-              className="max-w-full text-sm file:mr-2 file:rounded-md file:border file:border-solid file:border-line file:bg-panel file:px-2.5 file:py-1"
-              accept="audio/*"
-              disabled={busy}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) selectAudio(file, file.name);
-              }}
-            />
-          </label>
-        </div>
-        {audio && <audio className="mt-4 w-full" controls src={audio.url} />}
-      </section>
-
-      <section className={panel}>
-        <h2 className={heading}>2. 逐字稿</h2>
-        <div className={row}>
-          <select
-            className={button}
-            aria-label="語音模型"
-            value={asrModel}
-            disabled={busy}
-            onChange={(e) => setAsrModel(e.target.value as AsrModel)}
-          >
-            <option value="whisper-large-v3-turbo">
-              Whisper large-v3-turbo（較準，約 565 MB）
-            </option>
-            <option value="whisper-base">Whisper base（較快，約 145 MB）</option>
-          </select>
-          <button className={primaryButton} onClick={transcribe} disabled={busy || !audio}>
-            產生逐字稿
-          </button>
-        </div>
-        <textarea
-          className="mt-3 block w-full resize-y rounded-md border border-line bg-panel p-3"
-          aria-label="逐字稿"
-          rows={10}
-          value={transcript}
-          readOnly={busy}
-          placeholder="辨識結果會顯示在這裡，可先修正錯字再產生摘要。"
-          onChange={(event) => setTranscript(event.target.value)}
-        />
-      </section>
-
-      <section className={panel}>
-        <h2 className={heading}>3. 摘要</h2>
-        <div className={row}>
-          <select
-            className={button}
-            aria-label="語言模型"
-            value={llmModel}
-            disabled={busy}
-            onChange={(e) => setLlmModel(e.target.value as LlmModel)}
-          >
-            <option value="Qwen3.5-2B-ONNX">Qwen3.5 2B（較準，約 1.4 GB）</option>
-            <option value="Qwen3-0.6B-ONNX">Qwen3 0.6B（較快，約 570 MB）</option>
-          </select>
-          <button
-            className={primaryButton}
-            onClick={summarize}
-            disabled={busy || !transcript.trim()}
-          >
-            產生摘要
-          </button>
-          <button className={button} onClick={exportMarkdown} disabled={busy || !summary}>
-            匯出 Markdown
-          </button>
-        </div>
-        <div className="mt-3 wrap-anywhere whitespace-pre-wrap">
-          {summary || <span className="text-muted">摘要、重點與待辦事項會顯示在這裡。</span>}
-        </div>
-      </section>
-
-      <footer className="mt-4 space-y-1" aria-live="polite">
-        {error && <p className="wrap-anywhere text-danger">{error}</p>}
-        {status && <p>{status}</p>}
-        {job && download && percent < 100 && (
-          <>
-            <progress className="w-full accent-accent" max={100} value={percent} />
-            <p className="text-muted">
-              {megabytes(download.loaded)}／{megabytes(download.total)} MB
+    <div className="flex min-h-dvh flex-col lg:h-[max(100dvh,42rem)]">
+      <div className="sticky top-0 z-10 px-4 py-3 raised-panel sm:px-6">
+        <div className="mx-auto max-w-[1600px]">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+            <p className="min-w-0 font-semibold wrap-anywhere" role="status">
+              {error ? <span className="text-danger">{error}</span> : statusText}
             </p>
-          </>
-        )}
-      </footer>
-    </main>
+            {downloading && (
+              <p className="text-sm text-muted tabular-nums">
+                {Math.floor(percent)}%，{megabytes(download.loaded)}／{megabytes(download.total)} MB
+              </p>
+            )}
+          </div>
+          <div
+            className="mt-2 h-3 overflow-hidden rounded-full sunken-well"
+            role="progressbar"
+            aria-label="處理進度"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={
+              downloading ? Math.floor(percent) : job ? undefined : completed ? 100 : 0
+            }
+          >
+            {downloading || completed ? (
+              <div
+                className="h-full rounded-full progress-fill"
+                style={{ width: `${completed ? 100 : percent}%` }}
+              />
+            ) : (
+              job && (
+                <div className="h-full w-1/3 animate-slide rounded-full progress-fill motion-reduce:w-full motion-reduce:animate-none" />
+              )
+            )}
+          </div>
+        </div>
+      </div>
+
+      <main className="mx-auto flex min-h-0 w-full max-w-[1600px] flex-1 flex-col gap-5 px-4 pt-6 pb-8 sm:px-6">
+        <header className="text-white">
+          <h1 className="text-2xl font-extrabold sm:text-3xl">錄音轉逐字稿與摘要</h1>
+          <p className="mt-1">
+            Whisper 辨識語音，Qwen3.5 整理重點。模型在瀏覽器內執行，錄音與文字不會上傳。
+          </p>
+        </header>
+
+        <div className="grid min-h-0 flex-1 gap-5 md:grid-cols-2 md:grid-rows-[auto_1fr] lg:grid-cols-[minmax(0,3fr)_minmax(0,4fr)_minmax(0,4fr)] lg:grid-rows-[minmax(0,1fr)]">
+          <section className={`${panel} md:col-span-2 lg:col-span-1 lg:overflow-y-auto`}>
+            <h2 className={heading}>
+              <span className={numeral}>1</span>音訊
+            </h2>
+            <div className="flex flex-1 flex-col items-center justify-center gap-7 py-4">
+              <button
+                className={`${focusRing} size-32 rounded-full text-lg font-bold text-white record-dome transition enabled:cursor-pointer enabled:hover:brightness-110 enabled:active:scale-97 disabled:cursor-not-allowed disabled:opacity-50`}
+                onClick={recorder.recording ? recorder.stop : startRecording}
+                disabled={job !== null}
+              >
+                {recorder.recording ? '停止錄音' : '開始錄音'}
+              </button>
+              <label
+                className={`${button} ${busy ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:brightness-105'}`}
+              >
+                選擇音訊檔
+                <input
+                  type="file"
+                  className="sr-only"
+                  accept="audio/*"
+                  disabled={busy}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) selectAudio(file, file.name);
+                  }}
+                />
+              </label>
+            </div>
+            {audio && (
+              <div>
+                <p className="mb-2 text-sm wrap-anywhere text-muted">{audio.name}</p>
+                <audio className="w-full" controls src={audio.url} />
+              </div>
+            )}
+          </section>
+
+          <section className={panel}>
+            <h2 className={heading}>
+              <span className={numeral}>2</span>逐字稿
+            </h2>
+            <select
+              className={select}
+              aria-label="語音模型"
+              value={asrModel}
+              disabled={busy}
+              onChange={(e) => setAsrModel(e.target.value as AsrModel)}
+            >
+              <option value="whisper-large-v3-turbo">
+                Whisper large-v3-turbo（較準，約 565 MB）
+              </option>
+              <option value="whisper-base">Whisper base（較快，約 145 MB）</option>
+            </select>
+            <button className={primaryButton} onClick={transcribe} disabled={busy || !audio}>
+              產生逐字稿
+            </button>
+            <textarea
+              className={`${well} ${focusRing} resize-none placeholder:text-muted`}
+              aria-label="逐字稿"
+              value={transcript}
+              readOnly={busy}
+              placeholder="辨識結果會顯示在這裡，可先修正錯字再產生摘要。"
+              onChange={(event) => setTranscript(event.target.value)}
+            />
+          </section>
+
+          <section className={panel}>
+            <h2 className={heading}>
+              <span className={numeral}>3</span>摘要
+            </h2>
+            <select
+              className={select}
+              aria-label="語言模型"
+              value={llmModel}
+              disabled={busy}
+              onChange={(e) => setLlmModel(e.target.value as LlmModel)}
+            >
+              <option value="Qwen3.5-2B-ONNX-OPT">Qwen3.5 2B（較準，約 1.4 GB）</option>
+              <option value="Qwen3-0.6B-ONNX">Qwen3 0.6B（較快，約 570 MB）</option>
+            </select>
+            <div className="flex flex-wrap gap-3">
+              <button
+                className={`${primaryButton} flex-1 whitespace-nowrap`}
+                onClick={summarize}
+                disabled={busy || !transcript.trim()}
+              >
+                產生摘要
+              </button>
+              <button
+                className={`${button} flex-1 whitespace-nowrap`}
+                onClick={exportMarkdown}
+                disabled={busy || !summary}
+              >
+                匯出 Markdown
+              </button>
+            </div>
+            <div
+              className={`${well} ${focusRing} overflow-y-auto wrap-anywhere whitespace-pre-wrap`}
+              role="region"
+              aria-label="摘要內容"
+              tabIndex={0}
+            >
+              {summary || <span className="text-muted">摘要、重點與待辦事項會顯示在這裡。</span>}
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
   );
 }

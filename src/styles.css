@@ -1,14 +1,78 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif;
-  --color-surface: #070d1a;
-  --color-surface-end: #0f2a57;
-  --color-panel: #101b30;
-  --color-line: #344a6e;
-  --color-ink: #e8eefa;
-  --color-muted: #a3b5d1;
-  --color-accent: #2563eb;
-  --color-accent-end: #0369a1;
-  --color-danger: #ff9a92;
+  --font-sans: "Avenir Next", "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --color-cobalt: #1231b8;
+  --color-ink: #101c3d;
+  --color-muted: #4a5878;
+  --color-line: #c3cde0;
+  --color-danger: #b3152f;
+  --animate-slide: slide 1.6s ease-in-out infinite;
+
+  @keyframes slide {
+    from {
+      transform: translateX(-100%);
+    }
+
+    to {
+      transform: translateX(300%);
+    }
+  }
+}
+
+/* 光源固定在上方：凸起的元件上亮下暗，凹陷的元件相反 */
+@utility backdrop-scene {
+  background:
+    radial-gradient(60rem 40rem at 100% 100%, #ff7a45 0%, transparent 65%),
+    radial-gradient(55rem 38rem at 0% 100%, #00a3c7 0%, transparent 65%),
+    linear-gradient(160deg, #1231b8, #1b56d8);
+  background-attachment: fixed;
+}
+
+@utility raised-panel {
+  background: linear-gradient(180deg, #fff, #e6ecf7);
+  box-shadow:
+    inset 0 2px 0 #fff,
+    inset 0 -3px 0 #c2cde3,
+    0 2px 4px rgb(8 20 70 / 25%),
+    0 22px 40px -12px rgb(8 20 70 / 50%);
+}
+
+@utility sunken-well {
+  background: linear-gradient(180deg, #dfe6f3, #f6f8fc);
+  box-shadow:
+    inset 0 2px 5px rgb(16 28 61 / 22%),
+    0 1px 0 #fff;
+}
+
+@utility key-neutral {
+  background: linear-gradient(180deg, #fff, #d5deee);
+  box-shadow:
+    inset 0 1px 0 #fff,
+    0 0 0 1px #a9b7d1,
+    0 3px 0 #a0afcb,
+    0 6px 10px rgb(16 28 61 / 18%);
+}
+
+@utility key-primary {
+  background: linear-gradient(180deg, #d93036, #b3174f);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 45%),
+    0 3px 0 #7d0c38,
+    0 8px 14px rgb(125 12 56 / 35%);
+}
+
+@utility record-dome {
+  background: radial-gradient(circle at 35% 22%, #ff8a6b, #d93036 48%, #8f0f42);
+  box-shadow:
+    inset 0 2px 3px rgb(255 255 255 / 55%),
+    inset 0 -8px 14px rgb(80 0 35 / 45%),
+    0 0 0 9px #eef2f9,
+    0 0 0 10px #b4c0d8,
+    0 16px 24px 6px rgb(16 28 61 / 32%);
+}
+
+@utility progress-fill {
+  background: linear-gradient(180deg, #ffc08a, #ff7a45 50%, #d9482b);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 60%);
 }
