@@ -5,7 +5,11 @@ export async function decodeAudio(blob: Blob): Promise<Float32Array> {
   const context = new AudioContext();
   try {
     const source = await context.decodeAudioData(await blob.arrayBuffer());
-    const offline = new OfflineAudioContext(1, Math.ceil(source.duration * SAMPLE_RATE), SAMPLE_RATE);
+    const offline = new OfflineAudioContext(
+      1,
+      Math.ceil(source.duration * SAMPLE_RATE),
+      SAMPLE_RATE,
+    );
     const node = offline.createBufferSource();
     node.buffer = source;
     node.connect(offline.destination);

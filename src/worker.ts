@@ -22,7 +22,9 @@ type Loaded =
 let loaded: Loaded | null = null;
 
 async function detectBackend() {
-  const gpu = (navigator as { gpu?: { requestAdapter(): Promise<{ features: Set<string> } | null> } }).gpu;
+  const gpu = (
+    navigator as { gpu?: { requestAdapter(): Promise<{ features: Set<string> } | null> } }
+  ).gpu;
   const adapter = await gpu?.requestAdapter().catch(() => null);
   if (!adapter) return { device: 'wasm', dtype: 'q8' } as const;
   return { device: 'webgpu', dtype: adapter.features.has('shader-f16') ? 'q4f16' : 'q4' } as const;
@@ -30,7 +32,8 @@ async function detectBackend() {
 const backend = detectBackend();
 
 const onProgress = (info: ProgressInfo) => {
-  if (info.status === 'progress_total') post({ type: 'download', loaded: info.loaded, total: info.total });
+  if (info.status === 'progress_total')
+    post({ type: 'download', loaded: info.loaded, total: info.total });
 };
 
 async function unload() {
@@ -107,7 +110,12 @@ async function transcribe(audio: Float32Array, model: AsrModel) {
   });
 }
 
-async function generate(pipe: TextGenerationPipeline, system: string, user: string, stream: boolean) {
+async function generate(
+  pipe: TextGenerationPipeline,
+  system: string,
+  user: string,
+  stream: boolean,
+) {
   let text = '';
   const streamer = new TextStreamer(pipe.tokenizer, {
     skip_prompt: true,

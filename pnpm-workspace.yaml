@@ -1,0 +1,6 @@
+# 這些安裝腳本只供 Node.js 端或選用功能使用，瀏覽器版不需要
+allowBuilds:
+  fsevents: false
+  onnxruntime-node: false
+  protobufjs: false
+  sharp: false
