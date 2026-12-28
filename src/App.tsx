@@ -11,9 +11,14 @@ const row = 'flex flex-wrap items-center gap-3';
 const control =
   'min-h-10 max-w-full rounded-md border px-3.5 py-1.5 enabled:cursor-pointer disabled:cursor-not-allowed disabled:opacity-50';
 const button = `${control} border-line bg-panel`;
-const primaryButton = `${control} border-accent bg-accent text-on-accent`;
+const primaryButton = `${control} border-transparent bg-linear-to-r from-accent to-accent-end bg-origin-border font-medium text-white enabled:hover:brightness-110`;
 const dangerButton = `${control} border-danger bg-panel text-danger tabular-nums`;
 
+/**
+ * 應用程式主畫面，串接音訊選擇、逐字稿與摘要三個步驟。
+ *
+ * @returns 主畫面元素
+ */
 export function App() {
   const worker = useRef<Worker | null>(null);
   const jobRef = useRef<Job>(null);
@@ -27,6 +32,13 @@ export function App() {
   const [download, setDownload] = useState<{ loaded: number; total: number } | null>(null);
   const [error, setError] = useState('');
 
+  /**
+   * 更新目前執行中的工作。
+   *
+   * 同步寫入 ref，讓 Worker 的訊息處理函式能讀到最新值。
+   *
+   * @param next - 新的工作類型；`null` 表示閒置
+   */
   const setJob = (next: Job) => {
     jobRef.current = next;
     setJobState(next);
@@ -34,11 +46,21 @@ export function App() {
 
   useEffect(() => {
     const instance = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
+    /**
+     * 結束目前工作並清除下載進度。
+     *
+     * @param message - 要顯示的狀態訊息
+     */
     const finish = (message: string) => {
       setStatus(message);
       setDownload(null);
       setJob(null);
     };
+    /**
+     * 依 Worker 回傳的訊息類型更新畫面。
+     *
+     * @param event - Worker 傳來的訊息事件
+     */
     instance.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
       switch (data.type) {
         case 'status':
@@ -64,6 +86,11 @@ export function App() {
           finish('');
       }
     };
+    /**
+     * 顯示 Worker 載入或執行時未攔截的錯誤。
+     *
+     * @param event - Worker 錯誤事件
+     */
     instance.onerror = (event) => {
       setError(event.message || 'Worker 載入失敗');
       finish('');
@@ -72,6 +99,12 @@ export function App() {
     return () => instance.terminate();
   }, []);
 
+  /**
+   * 切換音訊來源，並清除前一次的結果。
+   *
+   * @param blob - 音訊內容
+   * @param name - 顯示與匯出時使用的名稱
+   */
   function selectAudio(blob: Blob, name: string) {
     if (audio) URL.revokeObjectURL(audio.url);
     setAudio({ blob, name, url: URL.createObjectURL(blob) });
@@ -83,9 +116,17 @@ export function App() {
 
   const recorder = useRecorder((blob) => selectAudio(blob, '現場錄音'));
 
-  const send = (request: WorkerRequest, transfer: Transferable[] = []) =>
+  /**
+   * 將工作傳給 Worker。
+   *
+   * @param request - 工作內容
+   * @param transfer - 要轉移所有權的物件，可避免複製大型資料
+   */
+  const send = (request: WorkerRequest, transfer: Transferable[] = []) => {
     worker.current?.postMessage(request, transfer);
+  };
 
+  /** 開始錄音；無法使用麥克風時顯示錯誤。 */
   async function startRecording() {
     setError('');
     try {
@@ -95,6 +136,7 @@ export function App() {
     }
   }
 
+  /** 解碼目前的音訊，並交由 Worker 產生逐字稿。 */
   async function transcribe() {
     if (!audio) return;
     setError('');
@@ -114,6 +156,7 @@ export function App() {
     }
   }
 
+  /** 移除逐字稿的時間戳記，並交由 Worker 產生摘要。 */
   function summarize() {
     setError('');
     setSummary('');
@@ -126,6 +169,7 @@ export function App() {
     });
   }
 
+  /** 將摘要與逐字稿下載成 Markdown 檔。 */
   function exportMarkdown() {
     const content = `# ${audio?.name ?? '記錄'}\n\n${summary}\n\n## 逐字稿\n\n${transcript}\n`;
     const url = URL.createObjectURL(new Blob([content], { type: 'text/markdown' }));
@@ -138,6 +182,12 @@ export function App() {
 
   const busy = job !== null || recorder.recording;
   const percent = download?.total ? (download.loaded / download.total) * 100 : 0;
+  /**
+   * 將位元組換算成 MB。
+   *
+   * @param bytes - 位元組數
+   * @returns 四捨五入後的 MB 數
+   */
   const megabytes = (bytes: number) => Math.round(bytes / 1e6);
 
   return (

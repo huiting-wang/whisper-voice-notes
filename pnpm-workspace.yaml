@@ -4,3 +4,7 @@ allowBuilds:
   onnxruntime-node: false
   protobufjs: false
   sharp: false
+
+# eslint-plugin-tsdoc 固定使用的舊版不支援 TypeScript 6
+overrides:
+  'eslint-plugin-tsdoc>@typescript-eslint/utils': ^8.77.0

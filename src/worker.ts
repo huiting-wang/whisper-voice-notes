@@ -11,7 +11,14 @@ import * as OpenCC from 'opencc-js/cn2t';
 import { PARTIAL_PROMPT, splitText, stripThinking, SYSTEM_PROMPT } from './summary';
 import type { AsrModel, LlmModel, Segment, WorkerRequest, WorkerResponse } from './types';
 
-const post = (message: WorkerResponse) => self.postMessage(message);
+/**
+ * 將訊息傳回主執行緒。
+ *
+ * @param message - 要傳送的訊息
+ */
+const post = (message: WorkerResponse) => {
+  self.postMessage(message);
+};
 const toTaiwan = OpenCC.Converter({ from: 'cn', to: 'twp' });
 
 type Loaded =
@@ -21,6 +28,11 @@ type Loaded =
 // 一次只保留一個模型，避免 Whisper 與 LLM 同時占用 GPU 記憶體
 let loaded: Loaded | null = null;
 
+/**
+ * 偵測可用的運算裝置，並選擇對應的量化格式。
+ *
+ * @returns WebGPU 或 WASM，以及模型權重格式
+ */
 async function detectBackend() {
   const gpu = (
     navigator as { gpu?: { requestAdapter(): Promise<{ features: Set<string> } | null> } }
@@ -31,17 +43,29 @@ async function detectBackend() {
 }
 const backend = detectBackend();
 
+/**
+ * 將模型下載的總進度回報給主執行緒。
+ *
+ * @param info - Transformers.js 的進度資訊
+ */
 const onProgress = (info: ProgressInfo) => {
   if (info.status === 'progress_total')
     post({ type: 'download', loaded: info.loaded, total: info.total });
 };
 
+/** 釋放目前載入的模型。 */
 async function unload() {
   const previous = loaded;
   loaded = null;
   await previous?.pipe.dispose();
 }
 
+/**
+ * 取得語音辨識模型，必要時先下載並載入。
+ *
+ * @param model - 模型名稱
+ * @returns 可執行的語音辨識 pipeline
+ */
 async function getAsr(model: AsrModel) {
   if (loaded?.kind === 'asr' && loaded.model === model) return loaded.pipe;
   await unload();
@@ -54,12 +78,24 @@ async function getAsr(model: AsrModel) {
   return pipe;
 }
 
+/**
+ * 決定語音辨識模型的運算裝置與量化格式。
+ *
+ * @param model - 模型名稱
+ * @returns 傳給 pipeline 的裝置與格式設定
+ */
 async function asrOptions(model: AsrModel) {
   const { device, dtype } = await backend;
   // whisper-base 沒有提供 q4f16 權重
   return { device, dtype: model === 'whisper-base' && dtype === 'q4f16' ? 'q4' : dtype } as const;
 }
 
+/**
+ * 取得語言模型，必要時先下載並載入。
+ *
+ * @param model - 模型名稱
+ * @returns 可執行的文字生成 pipeline
+ */
 async function getLlm(model: LlmModel) {
   if (loaded?.kind === 'llm' && loaded.model === model) return loaded.pipe;
   await unload();
@@ -72,6 +108,12 @@ async function getLlm(model: LlmModel) {
   return pipe;
 }
 
+/**
+ * 將音訊轉成附時間戳記的繁體中文逐字稿，並回報結果。
+ *
+ * @param audio - 16 kHz 單聲道取樣資料
+ * @param model - 語音辨識模型名稱
+ */
 async function transcribe(audio: Float32Array, model: AsrModel) {
   const pipe = await getAsr(model);
   post({ type: 'status', message: '語音辨識中' });
@@ -110,6 +152,15 @@ async function transcribe(audio: Float32Array, model: AsrModel) {
   });
 }
 
+/**
+ * 執行一次文字生成。
+ *
+ * @param pipe - 文字生成 pipeline
+ * @param system - 系統提示詞
+ * @param user - 使用者訊息
+ * @param stream - 是否即時回報生成中的文字
+ * @returns 轉為台灣繁體的完整回覆
+ */
 async function generate(
   pipe: TextGenerationPipeline,
   system: string,
@@ -141,6 +192,14 @@ async function generate(
   return toTaiwan(stripThinking(text)).trim();
 }
 
+/**
+ * 產生逐字稿摘要，並回報結果。
+ *
+ * 逐字稿過長時先分段濃縮，再合併成最終摘要。
+ *
+ * @param transcript - 逐字稿內容
+ * @param model - 語言模型名稱
+ */
 async function summarize(transcript: string, model: LlmModel) {
   const pipe = await getLlm(model);
   const started = performance.now();
@@ -165,6 +224,11 @@ async function summarize(transcript: string, model: LlmModel) {
   });
 }
 
+/**
+ * 執行主執行緒指派的工作，並將錯誤回報為訊息。
+ *
+ * @param event - 包含工作內容的訊息事件
+ */
 self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
   try {
     if (data.type === 'transcribe') await transcribe(data.audio, data.model);

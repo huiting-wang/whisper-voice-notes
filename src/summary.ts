@@ -10,7 +10,13 @@ export const SYSTEM_PROMPT = `你是會議與課堂記錄助理。只根據使�
 export const PARTIAL_PROMPT =
   '你是記錄助理。請把這段逐字稿濃縮成條列重點，保留人名、日期、數字與待辦事項。只根據原文，使用台灣繁體中文。';
 
-/** 依標點切段，避免超過小型模型能穩定處理的長度。 */
+/**
+ * 依標點切段，避免超過小型模型能穩定處理的長度。
+ *
+ * @param text - 要切段的文字
+ * @param maxLength - 每段的字數上限
+ * @returns 依原順序排列的非空白段落
+ */
 export function splitText(text: string, maxLength = 2500): string[] {
   const chunks: string[] = [];
   let current = '';
@@ -29,6 +35,11 @@ export function splitText(text: string, maxLength = 2500): string[] {
   return chunks.filter(Boolean);
 }
 
-/** 移除 Qwen3 可能輸出的思考區塊。 */
+/**
+ * 移除 Qwen3 可能輸出的思考區塊。
+ *
+ * @param text - 模型輸出的文字
+ * @returns 不含思考區塊的文字
+ */
 export const stripThinking = (text: string) =>
   text.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trimStart();

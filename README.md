@@ -33,6 +33,8 @@ pnpm check   # 型別、ESLint、Stylelint、Prettier 一次檢查
 pnpm format  # 用 Prettier 自動排版
 ```
 
+具名函式與事件處理函式都必須有 [TSDoc](https://tsdoc.org/) 註解，缺少或格式錯誤時 `pnpm lint` 會失敗。
+
 ## 部署到 GitHub Pages
 
 1. 到 repo 的 Settings → Pages，將 Source 設為 **GitHub Actions**。GitHub 免費方案的 repo 必須是 Public。
