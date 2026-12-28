@@ -2,11 +2,13 @@
 
 @theme {
   --font-sans: system-ui, "PingFang TC", "Microsoft JhengHei", sans-serif;
-  --color-surface: light-dark(#f6f7f5, #161917);
-  --color-panel: light-dark(#fff, #1f2421);
-  --color-line: light-dark(#d5dad6, #3a423d);
-  --color-muted: light-dark(#5b655f, #a3aea7);
-  --color-accent: light-dark(#12664a, #67c9a2);
-  --color-on-accent: light-dark(#fff, #0d2119);
-  --color-danger: light-dark(#b3261e, #ff9a92);
+  --color-surface: #070d1a;
+  --color-surface-end: #0f2a57;
+  --color-panel: #101b30;
+  --color-line: #344a6e;
+  --color-ink: #e8eefa;
+  --color-muted: #a3b5d1;
+  --color-accent: #2563eb;
+  --color-accent-end: #0369a1;
+  --color-danger: #ff9a92;
 }
