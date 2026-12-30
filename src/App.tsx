@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { ACCEPTED_EXTENSIONS, decodeAudio, formatTime } from './audio';
-import type { AsrModel, LlmModel, WorkerRequest, WorkerResponse } from './types';
+import { applyGlossary, withoutSpeakerNames, type Correction } from './glossary';
+import { detectDevice, recommendModels } from './recommend';
+import { formatTranscript } from './transcript';
+import type { AsrModel, LlmModel, SpeakerCount, WorkerRequest, WorkerResponse } from './types';
 import { useRecorder } from './useRecorder';
+import { useWakeLock } from './useWakeLock';
 
-// 手機與平板的分頁記憶體有限，預設改用較小的模型
+// 裝置偵測完成前的預設值；手機與平板的分頁記憶體有限，先用較小的模型
 const isTouchDevice = matchMedia('(pointer: coarse)').matches;
+
+const GLOSSARY_KEY = 'glossary';
+const SPEAKER_OPTIONS: SpeakerCount[] = ['off', 'auto', 2, 3, 4];
 
 type Job = 'transcribe' | 'summarize' | null;
 
@@ -38,6 +45,14 @@ export function App() {
   const [transcript, setTranscript] = useState('');
   const [summary, setSummary] = useState('');
   const [status, setStatus] = useState('');
+  const [speakers, setSpeakers] = useState<SpeakerCount>('off');
+  const [glossary, setGlossary] = useState(() => localStorage.getItem(GLOSSARY_KEY) ?? '');
+  const glossaryRef = useRef(glossary);
+  const [corrected, setCorrected] = useState<{ before: string; list: Correction[] } | null>(null);
+  const [advice, setAdvice] = useState('');
+  const modelTouched = useRef(false);
+  const player = useRef<HTMLAudioElement>(null);
+  const [progress, setProgress] = useState<number | null>(null);
   const [download, setDownload] = useState<{ loaded: number; total: number } | null>(null);
   const [error, setError] = useState('');
 
@@ -53,6 +68,33 @@ export function App() {
     setJobState(next);
   };
 
+  /**
+   * 以詞彙表校正逐字稿，並保留校正前的內容供還原。
+   *
+   * @param text - 校正前的逐字稿
+   * @param source - 詞彙表內容
+   */
+  const correct = (text: string, source: string) => {
+    const result = applyGlossary(text, source);
+    setTranscript(result.text);
+    setCorrected(result.corrections.length > 0 ? { before: text, list: result.corrections } : null);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    void detectDevice().then((device) => {
+      // 使用者已自行選擇時不覆蓋
+      if (cancelled || modelTouched.current) return;
+      const { asr, llm, reason } = recommendModels(device);
+      setAsrModel(asr);
+      setLlmModel(llm);
+      setAdvice(reason);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     const instance = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' });
     /**
@@ -63,6 +105,7 @@ export function App() {
     const finish = (message: string) => {
       setStatus(message);
       setDownload(null);
+      setProgress(null);
       setJob(null);
     };
     /**
@@ -75,6 +118,10 @@ export function App() {
         case 'status':
           setStatus(data.message);
           setDownload(null);
+          setProgress(null);
+          break;
+        case 'progress':
+          setProgress(data.ratio * 100);
           break;
         case 'download':
           setDownload({ loaded: data.loaded, total: data.total });
@@ -83,7 +130,7 @@ export function App() {
           (jobRef.current === 'transcribe' ? setTranscript : setSummary)(data.text);
           break;
         case 'transcribed':
-          setTranscript(data.segments.map((s) => `[${formatTime(s.start)}] ${s.text}`).join('\n'));
+          correct(formatTranscript(data.segments), withoutSpeakerNames(glossaryRef.current));
           finish(`辨識完成，運算 ${data.seconds.toFixed(1)} 秒（${data.device}）`);
           break;
         case 'summarized':
@@ -118,6 +165,7 @@ export function App() {
     if (audio) URL.revokeObjectURL(audio.url);
     setAudio({ blob, name, url: URL.createObjectURL(blob) });
     setTranscript('');
+    setCorrected(null);
     setSummary('');
     setStatus('');
     setError('');
@@ -151,11 +199,12 @@ export function App() {
     setError('');
     setSummary('');
     setTranscript('');
+    setCorrected(null);
     setJob('transcribe');
     setStatus('音訊解碼中');
     try {
       const samples = await decodeAudio(audio.blob);
-      send({ type: 'transcribe', audio: samples, model: asrModel }, [
+      send({ type: 'transcribe', audio: samples, model: asrModel, speakers }, [
         samples.buffer as ArrayBuffer,
       ]);
     } catch {
@@ -165,17 +214,35 @@ export function App() {
     }
   }
 
-  /** 移除逐字稿的時間戳記，並交由 Worker 產生摘要。 */
+  /** 將逐字稿交由 Worker 產生摘要。 */
   function summarize() {
     setError('');
     setSummary('');
     setJob('summarize');
-    // 時間戳記對摘要沒有幫助，送進模型前移除
-    send({
-      type: 'summarize',
-      transcript: transcript.replace(/^\[\d+:\d+\] /gm, ''),
-      model: llmModel,
-    });
+    send({ type: 'summarize', transcript, model: llmModel });
+  }
+
+  /**
+   * 儲存詞彙表，下次開啟時沿用。
+   *
+   * @param value - 詞彙表內容
+   */
+  function updateGlossary(value: string) {
+    glossaryRef.current = value;
+    setGlossary(value);
+    localStorage.setItem(GLOSSARY_KEY, value);
+  }
+
+  /**
+   * 從指定時間播放音訊，方便核對原文。
+   *
+   * @param time - `分:秒` 格式的時間
+   */
+  function playFrom(time: string) {
+    if (!player.current) return;
+    const [minutes, seconds] = time.split(':').map(Number);
+    player.current.currentTime = minutes * 60 + seconds;
+    void player.current.play();
   }
 
   /** 將摘要與逐字稿下載成 Markdown 檔。 */
@@ -190,7 +257,8 @@ export function App() {
   }
 
   const busy = job !== null || recorder.recording;
-  const percent = download?.total ? (download.loaded / download.total) * 100 : 0;
+  useWakeLock(busy);
+  const downloadPercent = download?.total ? (download.loaded / download.total) * 100 : 0;
   /**
    * 將位元組換算成 MB。
    *
@@ -199,7 +267,9 @@ export function App() {
    */
   const megabytes = (bytes: number) => Math.round(bytes / 1e6);
 
-  const downloading = job !== null && download !== null && percent < 100;
+  const downloading = job !== null && download !== null && downloadPercent < 100;
+  const measured = downloading || (job !== null && progress !== null);
+  const percent = downloading ? downloadPercent : (progress ?? 0);
   // 閒置時仍有狀態訊息，代表上一個工作已完成
   const completed = !busy && !error && status !== '';
   const statusText = recorder.recording
@@ -214,9 +284,10 @@ export function App() {
             <p className="min-w-0 font-semibold wrap-anywhere" role="status">
               {error ? <span className="text-danger">{error}</span> : statusText}
             </p>
-            {downloading && (
+            {measured && (
               <p className="text-sm text-muted tabular-nums">
-                {Math.floor(percent)}%，{megabytes(download.loaded)}／{megabytes(download.total)} MB
+                {Math.floor(percent)}%
+                {downloading && `，${megabytes(download.loaded)}／${megabytes(download.total)} MB`}
               </p>
             )}
           </div>
@@ -226,11 +297,9 @@ export function App() {
             aria-label="處理進度"
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={
-              downloading ? Math.floor(percent) : job ? undefined : completed ? 100 : 0
-            }
+            aria-valuenow={measured ? Math.floor(percent) : job ? undefined : completed ? 100 : 0}
           >
-            {downloading || completed ? (
+            {measured || completed ? (
               <div
                 className="h-full rounded-full progress-fill"
                 style={{ width: `${completed ? 100 : percent}%` }}
@@ -250,6 +319,7 @@ export function App() {
           <p className="mt-1">
             Whisper 辨識語音，Qwen3.5 整理重點。模型在瀏覽器內執行，錄音與文字不會上傳。
           </p>
+          {advice && <p className="mt-1 text-sm">模型建議：{advice}。</p>}
         </header>
 
         <div className="grid min-h-0 flex-1 gap-5 md:grid-cols-2 md:grid-rows-[auto_1fr] lg:grid-cols-[minmax(0,3fr)_minmax(0,4fr)_minmax(0,4fr)] lg:grid-rows-[minmax(0,1fr)]">
@@ -287,18 +357,18 @@ export function App() {
               >
                 音訊：MP3、M4A、WAV、AAC、FLAC、OGG、OPUS
                 <br />
-                錄影（只取聲音）：MP4、WebM
+                錄影（只取聲音）：MP4、MOV、WebM
               </p>
             </div>
             {audio && (
               <div>
                 <p className="mb-2 text-sm wrap-anywhere text-muted">{audio.name}</p>
-                <audio className="w-full" controls src={audio.url} />
+                <audio ref={player} className="w-full" controls src={audio.url} />
               </div>
             )}
           </section>
 
-          <section className={panel}>
+          <section className={`${panel} lg:overflow-y-auto`}>
             <h2 className={heading}>
               <span className={numeral}>2</span>逐字稿
             </h2>
@@ -307,23 +377,89 @@ export function App() {
               aria-label="語音模型"
               value={asrModel}
               disabled={busy}
-              onChange={(e) => setAsrModel(e.target.value as AsrModel)}
+              onChange={(e) => {
+                modelTouched.current = true;
+                setAsrModel(e.target.value as AsrModel);
+              }}
             >
               <option value="whisper-large-v3-turbo">
                 Whisper large-v3-turbo（較準，約 565 MB）
               </option>
               <option value="whisper-base">Whisper base（較快，約 145 MB）</option>
             </select>
+            <select
+              className={select}
+              aria-label="說話者人數"
+              value={speakers}
+              disabled={busy}
+              onChange={(e) =>
+                setSpeakers(
+                  SPEAKER_OPTIONS.find((option) => String(option) === e.target.value) ?? 'off',
+                )
+              }
+            >
+              <option value="off">不分辨說話者</option>
+              <option value="auto">分辨說話者：自動判斷人數</option>
+              <option value="2">分辨說話者：2 人</option>
+              <option value="3">分辨說話者：3 人</option>
+              <option value="4">分辨說話者：4 人</option>
+            </select>
+            <details>
+              <summary className={`${focusRing} cursor-pointer rounded font-semibold`}>
+                詞彙表（校正專有名詞）
+              </summary>
+              <textarea
+                className={`${focusRing} mt-2 h-24 w-full resize-y rounded-xl p-3 sunken-well placeholder:text-muted`}
+                aria-label="詞彙表"
+                aria-describedby="glossary-help"
+                value={glossary}
+                readOnly={busy}
+                placeholder={'折現值、必要報酬率\n說話者 1=小林'}
+                onChange={(event) => updateGlossary(event.target.value)}
+              />
+              <p id="glossary-help" className="text-sm text-muted">
+                以頓號或換行分隔，讀音相同的錯字會自動改正；讀音不同時用「錯字=正確」。說話者名稱只在按下「套用」時替換。內容只存在這台裝置。
+              </p>
+              <button
+                className={`${button} mt-2 w-full`}
+                onClick={() => correct(transcript, glossary)}
+                disabled={busy || !transcript.trim() || !glossary.trim()}
+              >
+                套用到目前的逐字稿
+              </button>
+            </details>
             <button className={primaryButton} onClick={transcribe} disabled={busy || !audio}>
               產生逐字稿
             </button>
+            {corrected && (
+              <div className="flex items-start gap-3 text-sm">
+                <p className="max-h-20 min-w-0 flex-1 overflow-y-auto wrap-anywhere">
+                  已校正：
+                  {corrected.list.map((c) => `${c.from}→${c.to}（${c.count}）`).join('、')}
+                </p>
+                <button
+                  className={`${button} shrink-0`}
+                  disabled={busy}
+                  onClick={() => {
+                    setTranscript(corrected.before);
+                    setCorrected(null);
+                  }}
+                >
+                  還原
+                </button>
+              </div>
+            )}
             <textarea
               className={`${well} ${focusRing} resize-none placeholder:text-muted`}
               aria-label="逐字稿"
               value={transcript}
               readOnly={busy}
               placeholder="辨識結果會顯示在這裡，可先修正錯字再產生摘要。"
-              onChange={(event) => setTranscript(event.target.value)}
+              onChange={(event) => {
+                setTranscript(event.target.value);
+                // 手動修改後不再提供還原，以免蓋掉修改內容
+                setCorrected(null);
+              }}
             />
           </section>
 
@@ -336,7 +472,10 @@ export function App() {
               aria-label="語言模型"
               value={llmModel}
               disabled={busy}
-              onChange={(e) => setLlmModel(e.target.value as LlmModel)}
+              onChange={(e) => {
+                modelTouched.current = true;
+                setLlmModel(e.target.value as LlmModel);
+              }}
             >
               <option value="Qwen3.5-2B-ONNX-OPT">Qwen3.5 2B（較準，約 1.4 GB）</option>
               <option value="Qwen3-0.6B-ONNX">Qwen3 0.6B（較快，約 570 MB）</option>
@@ -363,7 +502,21 @@ export function App() {
               aria-label="摘要內容"
               tabIndex={0}
             >
-              {summary || <span className="text-muted">摘要、重點與待辦事項會顯示在這裡。</span>}
+              {summary.split(/(\[\d+:\d{2}\])/).map((part, i) =>
+                i % 2 === 1 ? (
+                  <button
+                    key={i}
+                    className={`${focusRing} cursor-pointer rounded px-1 font-semibold text-cobalt tabular-nums underline`}
+                    aria-label={`從 ${part.slice(1, -1)} 播放`}
+                    onClick={() => playFrom(part.slice(1, -1))}
+                  >
+                    {part.slice(1, -1)}
+                  </button>
+                ) : (
+                  part
+                ),
+              )}
+              {!summary && <span className="text-muted">摘要、重點與待辦事項會顯示在這裡。</span>}
             </div>
           </section>
         </div>

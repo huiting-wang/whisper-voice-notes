@@ -8,8 +8,36 @@ import {
   type TextGenerationPipeline,
 } from '@huggingface/transformers';
 import * as OpenCC from 'opencc-js/cn2t';
-import { PARTIAL_PROMPT, splitText, stripThinking, SYSTEM_PROMPT } from './summary';
-import type { AsrModel, LlmModel, Segment, WorkerRequest, WorkerResponse } from './types';
+import { SAMPLE_RATE, splitAtSilence } from './audio';
+import { assignSpeakers, diarize } from './diarization';
+import {
+  extractTodos,
+  formatSummary,
+  isComplete,
+  mergeTodos,
+  parseSummary,
+  PARTIAL_PROMPT,
+  RETRY_PROMPT,
+  splitText,
+  stripThinking,
+  SYSTEM_PROMPT,
+} from './summary';
+import {
+  formatTranscript,
+  isHallucination,
+  normalizePunctuation,
+  parseTranscript,
+  toPlainText,
+  UNCLEAR,
+} from './transcript';
+import type {
+  AsrModel,
+  LlmModel,
+  Segment,
+  SpeakerCount,
+  WorkerRequest,
+  WorkerResponse,
+} from './types';
 
 /**
  * 將訊息傳回主執行緒。
@@ -109,45 +137,89 @@ async function getLlm(model: LlmModel) {
 }
 
 /**
+ * 分析說話者；完成後即釋放模型，讓出記憶體給 Whisper。
+ *
+ * @param audio - 16 kHz 單聲道取樣資料
+ * @param count - 說話者人數
+ * @returns 依時間排序的發言區間，以及不含模型載入的運算秒數
+ */
+async function findSpeakers(audio: Float32Array, count: Exclude<SpeakerCount, 'off'>) {
+  post({ type: 'status', message: '載入說話者模型（首次需下載約 8～28 MB）' });
+  const { device } = await backend;
+  let started: number | null = null;
+  const turns = await diarize(
+    audio,
+    count,
+    // 聲紋模型的 fp16 權重無法載入，因此 WebGPU 使用 fp32
+    { device, dtype: device === 'wasm' ? 'q8' : 'fp32' },
+    onProgress,
+    (ratio) => {
+      // 第一次回報進度時模型已載入，由此開始計時
+      if (started === null) {
+        started = performance.now();
+        post({ type: 'status', message: '分析說話者中' });
+      }
+      post({ type: 'progress', ratio });
+    },
+  );
+  return { turns, seconds: started === null ? 0 : (performance.now() - started) / 1000 };
+}
+
+/**
  * 將音訊轉成附時間戳記的繁體中文逐字稿，並回報結果。
  *
  * @param audio - 16 kHz 單聲道取樣資料
  * @param model - 語音辨識模型名稱
+ * @param speakers - 說話者人數
  */
-async function transcribe(audio: Float32Array, model: AsrModel) {
+async function transcribe(audio: Float32Array, model: AsrModel, speakers: SpeakerCount) {
+  const { turns, seconds } =
+    speakers === 'off' ? { turns: [], seconds: 0 } : await findSpeakers(audio, speakers);
+
   const pipe = await getAsr(model);
   post({ type: 'status', message: '語音辨識中' });
   const started = performance.now();
-  let live = '';
-  const streamer = new WhisperTextStreamer(pipe.tokenizer as never, {
-    callback_function: (text: string) => {
-      live += text;
-      post({ type: 'partial', text: toTaiwan(live) });
-    },
-  });
-  const result = await pipe(audio, {
-    language: 'chinese',
-    task: 'transcribe',
-    return_timestamps: true,
-    chunk_length_s: 30,
-    stride_length_s: 5,
-    streamer,
-  } as never);
-  const output = (Array.isArray(result) ? result[0] : result) as {
-    text: string;
-    chunks?: { timestamp: [number, number | null]; text: string }[];
-  };
-  const segments: Segment[] = (output.chunks ?? [{ timestamp: [0, null], text: output.text }])
-    .map(({ timestamp, text }) => ({
-      start: timestamp[0] ?? 0,
-      end: timestamp[1],
-      text: toTaiwan(text.trim()),
-    }))
-    .filter((segment) => segment.text);
+  const segments: Segment[] = [];
+  for (const { start, end } of splitAtSilence(audio)) {
+    const offset = start / SAMPLE_RATE;
+    const limit = end / SAMPLE_RATE;
+    let live = '';
+    const done = segments.length > 0 ? `${formatTranscript(segments)}\n` : '';
+    const streamer = new WhisperTextStreamer(pipe.tokenizer as never, {
+      callback_function: (text: string) => {
+        live += text;
+        post({ type: 'partial', text: done + toTaiwan(live) });
+      },
+    });
+    const result = await pipe(audio.subarray(start, end), {
+      language: 'chinese',
+      task: 'transcribe',
+      return_timestamps: true,
+      streamer,
+    } as never);
+    const output = (Array.isArray(result) ? result[0] : result) as {
+      text: string;
+      chunks?: { timestamp: [number, number | null]; text: string }[];
+    };
+    for (const { timestamp, text } of output.chunks ?? [
+      { timestamp: [0, null], text: output.text },
+    ]) {
+      const cleaned = normalizePunctuation(toTaiwan(text.trim()));
+      if (!cleaned) continue;
+      const from = Math.min(offset + (timestamp[0] ?? 0), limit);
+      const to = Math.min(offset + (timestamp[1] ?? Infinity), limit);
+      segments.push({
+        start: from,
+        end: to,
+        text: isHallucination(cleaned, to - from) ? UNCLEAR : cleaned,
+      });
+    }
+    post({ type: 'progress', ratio: end / audio.length });
+  }
   post({
     type: 'transcribed',
-    segments,
-    seconds: (performance.now() - started) / 1000,
+    segments: assignSpeakers(segments, turns),
+    seconds: seconds + (performance.now() - started) / 1000,
     device: (await backend).device,
   });
 }
@@ -192,6 +264,8 @@ async function generate(
   return toTaiwan(stripThinking(text)).trim();
 }
 
+const MAX_ROUNDS = 3;
+
 /**
  * 產生逐字稿摘要，並回報結果。
  *
@@ -201,21 +275,38 @@ async function generate(
  * @param model - 語言模型名稱
  */
 async function summarize(transcript: string, model: LlmModel) {
+  const lines = parseTranscript(transcript).filter((line) => line.text !== UNCLEAR);
+  if (lines.length === 0) throw new Error('逐字稿沒有可以整理的內容。');
   const pipe = await getLlm(model);
   const started = performance.now();
-  let source = transcript;
-  const chunks = splitText(source);
-  // 長逐字稿先分段濃縮，再合併成最終摘要（map-reduce）
-  if (chunks.length > 1) {
+  let source = toPlainText(lines);
+  const todos = new Set<string>();
+  // 長逐字稿先分段濃縮；濃縮後仍過長時再濃縮一次，直到能放進單次輸入
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const chunks = splitText(source);
+    if (chunks.length <= 1) break;
     const notes: string[] = [];
     for (const [index, chunk] of chunks.entries()) {
       post({ type: 'status', message: `分段整理 ${index + 1}／${chunks.length}` });
-      notes.push(await generate(pipe, PARTIAL_PROMPT, chunk, false));
+      const note = extractTodos(await generate(pipe, PARTIAL_PROMPT, chunk, false));
+      notes.push(note.rest);
+      note.todos.forEach((todo) => todos.add(todo));
     }
     source = notes.join('\n');
   }
   post({ type: 'status', message: '產生摘要中' });
-  const text = await generate(pipe, SYSTEM_PROMPT, `逐字稿：\n${source}`, true);
+  const prompt = `逐字稿：\n${source}`;
+  let draft = await generate(pipe, SYSTEM_PROMPT, prompt, true);
+  let sections = parseSummary(draft);
+  if (!isComplete(sections)) {
+    post({ type: 'status', message: '摘要格式不完整，重新產生中' });
+    draft = await generate(pipe, RETRY_PROMPT, prompt, true);
+    sections = parseSummary(draft);
+  }
+  // 重試後仍不完整時保留原始輸出，避免內容遺失
+  const text = isComplete(sections)
+    ? formatSummary(mergeTodos(sections, [...todos]), lines)
+    : draft;
   post({
     type: 'summarized',
     text,
@@ -231,7 +322,7 @@ async function summarize(transcript: string, model: LlmModel) {
  */
 self.onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
   try {
-    if (data.type === 'transcribe') await transcribe(data.audio, data.model);
+    if (data.type === 'transcribe') await transcribe(data.audio, data.model, data.speakers);
     else await summarize(data.transcript, data.model);
   } catch (error) {
     post({ type: 'error', message: error instanceof Error ? error.message : String(error) });
